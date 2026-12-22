@@ -1,0 +1,22 @@
+# Environment secrets & local data
+.env
+*.secrets.yaml
+esphome/secrets.yaml
+homeassistant/secrets.yaml
+
+# Runtime data & recordings
+data/
+homeassistant/www/snapshots/*.jpg
+homeassistant/www/snapshots/*.png
+homeassistant/*.db*
+homeassistant/home-assistant.log*
+docker/frigate/storage/
+docker/mosquitto/data/
+docker/mosquitto/log/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.esphome/

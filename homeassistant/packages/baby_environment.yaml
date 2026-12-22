@@ -1,0 +1,184 @@
+# =============================================================================
+# Gói: baby_environment.yaml
+# Chức năng: Nhiệt độ/Độ ẩm cũi em bé (ESPHome), tính Dew Point,
+#            đánh giá mức thoải mái và cảnh báo vượt ngưỡng (có chống spam).
+#
+# Lưu ý: Kiểm tra lại entity_id của ESP32 trong Developer Tools -> States
+# sau khi kết nối ESPHome. Nếu tên khác, sửa ở 2 dòng template bên dưới.
+# =============================================================================
+
+input_number:
+  baby_temp_min:
+    name: "Ngưỡng nhiệt độ thấp (°C)"
+    min: 15
+    max: 25
+    step: 0.5
+    initial: 19.0
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-chevron-down
+
+  baby_temp_max:
+    name: "Ngưỡng nhiệt độ cao (°C)"
+    min: 22
+    max: 32
+    step: 0.5
+    initial: 26.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-chevron-up
+
+  baby_humidity_min:
+    name: "Ngưỡng độ ẩm thấp (%)"
+    min: 20
+    max: 60
+    step: 1
+    initial: 40
+    unit_of_measurement: "%"
+    icon: mdi:water-minus
+
+  baby_humidity_max:
+    name: "Ngưỡng độ ẩm cao (%)"
+    min: 50
+    max: 90
+    step: 1
+    initial: 70
+    unit_of_measurement: "%"
+    icon: mdi:water-plus
+
+template:
+  - sensor:
+      - name: "Cũi bé - Nhiệt độ chuẩn"
+        unique_id: baby_crib_temperature
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: >-
+          {{ states('sensor.cam_bien_cui_em_be_nhiet_do_cui') | float(none) }}
+
+      - name: "Cũi bé - Độ ẩm chuẩn"
+        unique_id: baby_crib_humidity
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
+        state: >-
+          {{ states('sensor.cam_bien_cui_em_be_do_am_cui') | float(none) }}
+
+      - name: "Cũi bé - Điểm sương (Dew Point)"
+        unique_id: baby_crib_dew_point
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state: >-
+          {% set t = states('sensor.cui_be_nhiet_do_chuan') | float(none) %}
+          {% set rh = states('sensor.cui_be_do_am_chuan') | float(none) %}
+          {% if t is not none and rh is not none and rh > 0 %}
+            {% set a = 17.27 %}
+            {% set b = 237.7 %}
+            {% set alpha = ((a * t) / (b + t)) + log(rh / 100.0) %}
+            {{ ((b * alpha) / (a - alpha)) | round(1) }}
+          {% else %}
+            unknown
+          {% endif %}
+
+      - name: "Cũi bé - Mức thoải mái"
+        unique_id: baby_crib_comfort
+        icon: mdi:home-thermometer-outline
+        state: >-
+          {% set t = states('sensor.cui_be_nhiet_do_chuan') | float(none) %}
+          {% set rh = states('sensor.cui_be_do_am_chuan') | float(none) %}
+          {% set tmin = states('input_number.baby_temp_min') | float(19) %}
+          {% set tmax = states('input_number.baby_temp_max') | float(26.5) %}
+          {% set hmin = states('input_number.baby_humidity_min') | float(40) %}
+          {% set hmax = states('input_number.baby_humidity_max') | float(70) %}
+          {% if t is none or rh is none %}
+            Chưa có dữ liệu
+          {% elif t < tmin %}
+            Lạnh
+          {% elif t > tmax %}
+            Nóng
+          {% elif rh < hmin %}
+            Khô
+          {% elif rh > hmax %}
+            Ẩm cao
+          {% else %}
+            Thoải mái
+          {% endif %}
+
+  - binary_sensor:
+      - name: "Cũi bé - Cảnh báo môi trường"
+        unique_id: baby_crib_env_alert
+        device_class: problem
+        state: >-
+          {{ states('sensor.cui_be_muc_thoai_mai') in ['Lạnh', 'Nóng', 'Khô', 'Ẩm cao'] }}
+        delay_on: "00:02:00"
+        delay_off: "00:02:00"
+
+automation:
+  - id: baby_env_out_of_range_alert
+    alias: "Em bé: Cảnh báo nhiệt độ/độ ẩm vượt ngưỡng"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.cui_be_canh_bao_moi_truong
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.baby_monitor_mute
+        state: "off"
+      - condition: template
+        value_template: >-
+          {% set last = states('input_datetime.baby_last_env_alert') %}
+          {{ last in ['unknown', 'unavailable', ''] or (as_timestamp(now()) - as_timestamp(last)) > 1800 }}
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.baby_last_env_alert
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - action: script.notify_baby_alert
+        data:
+          title: "⚠️ Môi trường cũi bé: {{ states('sensor.cui_be_muc_thoai_mai') }}"
+          message: >-
+            Nhiệt độ: {{ states('sensor.cui_be_nhiet_do_chuan') }}°C |
+            Độ ẩm: {{ states('sensor.cui_be_do_am_chuan') }}% |
+            Điểm sương: {{ states('sensor.cui_be_diem_suong_dew_point') }}°C
+          send_zalo: true
+          priority: "normal"
+
+  - id: baby_env_back_to_normal
+    alias: "Em bé: Báo môi trường cũi đã ổn định lại"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.cui_be_canh_bao_moi_truong
+        from: "on"
+        to: "off"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.baby_monitor_mute
+        state: "off"
+    actions:
+      - action: script.notify_baby_alert
+        data:
+          title: "✅ Môi trường cũi bé đã ổn định"
+          message: >-
+            Nhiệt độ: {{ states('sensor.cui_be_nhiet_do_chuan') }}°C |
+            Độ ẩm: {{ states('sensor.cui_be_do_am_chuan') }}%
+          send_zalo: false
+          priority: "low"
+
+  - id: baby_sensor_offline_alert
+    alias: "Em bé: Cảnh báo cảm biến ESP32 mất kết nối"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.cam_bien_cui_em_be_trang_thai_ket_noi
+        to:
+          - "off"
+          - "unavailable"
+        for: "00:03:00"
+    actions:
+      - action: telegram_bot.send_message
+        continue_on_error: true
+        data:
+          target: !secret telegram_chat_id
+          message: >-
+            🔌 Cảm biến nhiệt/ẩm cũi em bé (ESP32) đã mất kết nối hơn 3 phút lúc {{ now().strftime('%H:%M %d/%m') }}.

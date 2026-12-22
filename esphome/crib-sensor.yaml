@@ -1,0 +1,130 @@
+# =============================================================================
+# ESPHome Node — Cảm biến nhiệt độ & độ ẩm cũi em bé
+# Bo mạch: ESP32 DevKit (esp32dev)
+# Cảm biến mặc định: SHT41 / SHT40 / SHT45 (I2C, địa chỉ 0x44)
+# (Có sẵn block dự phòng cho SHT31 / SHT30 ở bên dưới nếu bạn chọn mua loại đó)
+# =============================================================================
+
+esphome:
+  name: crib-sensor
+  friendly_name: "Cảm biến cũi em bé"
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+logger:
+  level: INFO
+
+# Native API mã hóa kết nối trực tiếp với Home Assistant
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Nên gán IP tĩnh trong router (DHCP Reservation) để HA luôn kết nối ổn định
+  # (đặc biệt hữu ích khi chạy Docker Desktop trên macOS).
+  # Hoặc bỏ comment nếu muốn đặt IP tĩnh ngay trên ESP32:
+  # manual_ip:
+  #   static_ip: 192.168.1.80
+  #   gateway: 192.168.1.1
+  #   subnet: 255.255.255.0
+
+  ap:
+    ssid: "Crib-Sensor-Fallback"
+    password: !secret ap_password
+
+captive_portal:
+
+# Bus I2C mặc định trên ESP32 DevKit
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  scan: true
+  id: bus_crib
+
+sensor:
+  # --- Lựa chọn 1 (Khuyên dùng): SHT41 / SHT40 / SHT45 ---
+  - platform: sht4x
+    i2c_id: bus_crib
+    address: 0x44
+    update_interval: 30s
+    temperature:
+      name: "Nhiệt độ cũi"
+      id: crib_temperature
+      accuracy_decimals: 1
+      filters:
+        - median:
+            window_size: 3
+            send_every: 1
+        # Nếu thấy lệch so với nhiệt kế chuẩn, chỉnh offset ở đây (vd: -0.3)
+        # - offset: -0.3
+        - delta: 0.1
+    humidity:
+      name: "Độ ẩm cũi"
+      id: crib_humidity
+      accuracy_decimals: 1
+      filters:
+        - median:
+            window_size: 3
+            send_every: 1
+        - delta: 0.5
+
+  # --- Lựa chọn 2 (Nếu mua SHT31 / SHT30): Bỏ comment block này và comment sht4x ở trên ---
+  # - platform: sht3xd
+  #   i2c_id: bus_crib
+  #   address: 0x44
+  #   update_interval: 30s
+  #   temperature:
+  #     name: "Nhiệt độ cũi"
+  #     id: crib_temperature
+  #     accuracy_decimals: 1
+  #   humidity:
+  #     name: "Độ ẩm cũi"
+  #     id: crib_humidity
+  #     accuracy_decimals: 1
+
+  # --- Lựa chọn 3 (Nếu mua BME280 - đo thêm áp suất): ---
+  # - platform: bme280_i2c
+  #   i2c_id: bus_crib
+  #   address: 0x76   # hoặc 0x77 tùy module
+  #   update_interval: 30s
+  #   temperature:
+  #     name: "Nhiệt độ cũi"
+  #     id: crib_temperature
+  #   humidity:
+  #     name: "Độ ẩm cũi"
+  #     id: crib_humidity
+  #   pressure:
+  #     name: "Áp suất phòng bé"
+
+  # Theo dõi chất lượng Wi-Fi tại cũi bé
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 300s
+
+# Giám sát trạng thái online/offline để HA cảnh báo nếu mất kết nối
+binary_sensor:
+  - platform: status
+    name: "Trạng thái kết nối"
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "Địa chỉ IP"
+
+# -----------------------------------------------------------------------------
+# Nâng cấp tương lai: Khi muốn thêm mmWave HLK-LD2410C, nối UART GPIO16 (RX) /
+# GPIO17 (TX) và thêm khối `uart:` + `ld2410:` vào đây.
+# -----------------------------------------------------------------------------

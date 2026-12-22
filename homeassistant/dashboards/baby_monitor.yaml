@@ -1,0 +1,88 @@
+title: "Theo dõi em bé"
+views:
+  - title: "Tổng quan"
+    path: overview
+    icon: mdi:baby-face-outline
+    cards:
+      - type: picture-entity
+        entity: camera.nursery_cam
+        name: "Camera cũi bé (IMOU Ranger 2)"
+        camera_view: live
+        show_state: false
+
+      - type: entities
+        title: "Trạng thái & Điều khiển nhanh"
+        entities:
+          - entity: input_select.baby_state
+            name: "Trạng thái hiện tại"
+          - entity: input_boolean.baby_monitor_mute
+            name: "Tắt cảnh báo thủ công"
+          - entity: timer.baby_alert_snooze
+            name: "Hẹn giờ tạm hoãn"
+          - entity: input_boolean.baby_notify_awake_zalo
+            name: "Gửi Zalo khi bé thức"
+          - entity: binary_sensor.em_be_phat_hien_khoc_frigate
+            name: "Đang nghe thấy tiếng khóc"
+          - entity: binary_sensor.nursery_cam_motion
+            name: "Chuyển động vùng cũi"
+
+      - type: horizontal-stack
+        cards:
+          - type: gauge
+            entity: sensor.cui_be_nhiet_do_chuan
+            name: "Nhiệt độ cũi"
+            min: 15
+            max: 35
+            severity:
+              green: 20
+              yellow: 24
+              red: 27
+          - type: gauge
+            entity: sensor.cui_be_do_am_chuan
+            name: "Độ ẩm cũi"
+            min: 20
+            max: 90
+            severity:
+              green: 45
+              yellow: 60
+              red: 75
+
+      - type: entities
+        title: "Môi trường & Thống kê hôm nay"
+        entities:
+          - entity: sensor.cui_be_muc_thoai_mai
+            name: "Đánh giá môi trường"
+          - entity: sensor.cui_be_diem_suong_dew_point
+            name: "Điểm sương"
+          - entity: sensor.thoi_gian_be_ngu_hom_nay
+            name: "Tổng giờ ngủ hôm nay"
+          - entity: sensor.so_lan_be_khoc_hom_nay
+            name: "Số lần khóc hôm nay"
+
+      - type: history-graph
+        title: "Nhiệt độ & Độ ẩm (24h)"
+        hours_to_show: 24
+        entities:
+          - entity: sensor.cui_be_nhiet_do_chuan
+            name: "Nhiệt độ (°C)"
+          - entity: sensor.cui_be_do_am_chuan
+            name: "Độ ẩm (%)"
+
+      - type: history-graph
+        title: "Nhật ký trạng thái bé (24h)"
+        hours_to_show: 24
+        entities:
+          - entity: input_select.baby_state
+            name: "Trạng thái"
+
+      - type: button
+        name: "Chụp & gửi ảnh kiểm tra (Telegram)"
+        icon: mdi:camera
+        tap_action:
+          action: perform-action
+          perform_action: script.notify_baby_alert
+          data:
+            title: "📸 Kiểm tra thủ công"
+            message: "Chụp từ bảng điều khiển Home Assistant"
+            send_zalo: false
+            priority: "low"

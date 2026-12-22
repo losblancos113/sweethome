@@ -1,0 +1,40 @@
+# =============================================================================
+# Home Assistant configuration.yaml — Dự án sweethome (theo dõi em bé)
+# =============================================================================
+
+default_config:
+
+homeassistant:
+  name: "SweetHome"
+  unit_system: metric
+  time_zone: "Asia/Ho_Chi_Minh"
+  allowlist_external_dirs:
+    - "/config/www/snapshots"
+  packages: !include_dir_named packages
+
+# Frontend & Dashboard chuyên cho theo dõi em bé
+lovelace:
+  mode: storage
+  dashboards:
+    baby-monitor:
+      mode: yaml
+      title: "Em bé"
+      icon: mdi:baby-face-outline
+      show_in_sidebar: true
+      filename: dashboards/baby_monitor.yaml
+
+# Gửi ảnh local trực tiếp qua Zalo Bot Platform (multipart/form-data, không cần mở port HA)
+shell_command:
+  send_zalo_photo: >-
+    /bin/sh /config/scripts/send_zalo.sh
+    '{{ bot_token }}'
+    '{{ chat_id }}'
+    '{{ image_path }}'
+    '{{ caption | replace("'", "'\''") }}'
+  cleanup_old_snapshots: >-
+    find /config/www/snapshots -type f -name '*.jpg' -mtime +7 -delete
+
+# Theo dõi lịch sử nhiệt ẩm & trạng thái bé trong 14 ngày
+recorder:
+  purge_keep_days: 14
+  commit_interval: 10

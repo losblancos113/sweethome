@@ -1,0 +1,119 @@
+# =============================================================================
+# Frigate NVR Config — Tối ưu cho IMOU Ranger 2 3MP (IPC-A32EP) trên Mac Mini M2
+# Biến môi trường FRIGATE_* được truyền từ docker/.env
+# =============================================================================
+
+mqtt:
+  enabled: true
+  host: "{FRIGATE_MQTT_HOST}"
+  # Nếu bật xác thực Mosquitto, bỏ comment 2 dòng dưới:
+  # user: "{FRIGATE_MQTT_USER}"
+  # password: "{FRIGATE_MQTT_PASS}"
+
+# Trên Docker Desktop macOS không có hardware accel VideoToolbox cho container Linux,
+# nhưng CPU ARM64 của Mac Mini M2 xử lý rất nhẹ với 1 camera subtype=1 ở 5fps.
+detectors:
+  cpu1:
+    type: cpu
+
+# Chuyển tiếp luồng qua go2rtc để:
+# 1. Chỉ mở 1 kết nối RTSP tới camera IMOU (tránh treo stream).
+# 2. Đảm bảo audio luôn có bản AAC cho Frigate Audio Classification & WebRTC.
+go2rtc:
+  streams:
+    imou_crib_main_raw:
+      - "rtsp://admin:{FRIGATE_IMOU_PASS}@{FRIGATE_IMOU_IP}:554/cam/realmonitor?channel=1&subtype=0"
+    # Copy nguyên video (tốn ~0% CPU), chỉ transcode audio sang AAC để ổn định với
+    # Frigate Audio Classification (YAMNet) và trình duyệt WebRTC
+    imou_crib_main:
+      - "ffmpeg:imou_crib_main_raw#video=copy#audio=aac"
+    imou_crib_sub:
+      - "rtsp://admin:{FRIGATE_IMOU_PASS}@{FRIGATE_IMOU_IP}:554/cam/realmonitor?channel=1&subtype=1"
+
+# Bật mặc định audio toàn cục ở chế độ off; bật riêng cho camera cũi
+audio:
+  enabled: false
+
+record:
+  enabled: true
+  retain:
+    days: 3
+    mode: motion
+  alerts:
+    retain:
+      days: 14
+  detections:
+    retain:
+      days: 14
+
+snapshots:
+  enabled: true
+  timestamp: true
+  bounding_box: true
+  retain:
+    default: 14
+
+cameras:
+  nursery_cam:
+    enabled: true
+    ffmpeg:
+      inputs:
+        # Luồng phụ (nhẹ CPU) cho detect motion / person trong zone cũi
+        - path: rtsp://127.0.0.1:8554/imou_crib_sub
+          roles:
+            - detect
+        # Luồng chính 3MP (2304x1296) cho record & audio AI (cần AAC qua go2rtc)
+        - path: rtsp://127.0.0.1:8554/imou_crib_main
+          roles:
+            - record
+            - audio
+
+    detect:
+      enabled: true
+      # Kiểm tra lại độ phân giải subtype=1 của máy bạn trong VLC/Frigate debug
+      # (IMOU Ranger 2 3MP thường là 640x360 hoặc 640x480)
+      width: 640
+      height: 360
+      fps: 5
+
+    objects:
+      track:
+        - person
+
+    # TODO: Sau khi mở Frigate UI lần đầu, vào Settings -> Masks & Zones
+    # để kéo lại tọa độ đúng khung nệm cũi của bạn (giá trị 0.0 -> 1.0).
+    zones:
+      crib:
+        coordinates: 0.2,0.2,0.8,0.2,0.8,0.9,0.2,0.9
+        objects:
+          - person
+        loitering_time: 0
+
+    motion:
+      threshold: 25
+      contour_area: 15
+      # Mask vùng đồng hồ timestamp hoặc rèm cửa/quạt nếu cần:
+      # mask: "0.0,0.0,0.35,0.0,0.35,0.08,0.0,0.08"
+
+    # Phân loại âm thanh cục bộ (YAMNet / TensorFlow Lite chạy trên CPU)
+    audio:
+      enabled: true
+      max_not_heard: 15       # Sau 15s không nghe thấy sẽ kết thúc sự kiện
+      min_volume: 400         # 200=rất nhạy, 500=trung bình, 1000=ít nhạy
+      listen:
+        - crying
+        - sobbing
+        - scream
+        - cough
+        - speech
+      filters:
+        crying:
+          threshold: 0.70
+        sobbing:
+          threshold: 0.70
+        scream:
+          threshold: 0.75
+        speech:
+          threshold: 0.75
+        cough:
+          threshold: 0.75

@@ -1,0 +1,71 @@
+# =============================================================================
+# Docker Compose cho Mac Mini M2 (Apple Silicon - ARM64)
+# Stack: Home Assistant + Mosquitto MQTT + Frigate NVR (go2rtc + Audio YAMNet)
+#
+# Lưu ý riêng cho Docker Desktop trên macOS:
+# - KHÔNG dùng `network_mode: host` (mạng host trên macOS không ánh xạ thẳng LAN).
+# - Thay vào đó, toàn bộ cổng cần thiết được expose rõ ràng bên dưới.
+# - Với ESPHome / ONVIF / mDNS trên macOS, nhập thẳng IP thiết bị nếu tự động
+#   tìm kiếm (auto-discovery) không hiện.
+# - Có thể chạy thêm container ESPHome trên Mac hoặc nạp firmware trực tiếp
+#   bằng `pipx install esphome` / web.esphome.io (đỡ vướng USB passthrough).
+# =============================================================================
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mosquitto
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config:ro
+      - ./mosquitto/data:/mosquitto/data
+      - ./mosquitto/log:/mosquitto/log
+
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:stable
+    container_name: frigate
+    restart: unless-stopped
+    shm_size: "256mb"
+    env_file:
+      - .env
+    depends_on:
+      - mosquitto
+    ports:
+      - "5000:5000"         # API nội bộ (HA Frigate integration dùng cổng này)
+      - "8971:8971"         # Frigate Web UI (HTTPS mặc định từ v0.14+)
+      - "8554:8554"         # go2rtc RTSP restream
+      - "8555:8555/tcp"     # go2rtc WebRTC
+      - "8555:8555/udp"     # go2rtc WebRTC
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./frigate/config.yml:/config/config.yml:ro
+      - ./frigate/storage:/media/frigate
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 256000000
+    environment:
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+      FRIGATE_IMOU_IP: ${FRIGATE_IMOU_IP}
+      FRIGATE_IMOU_PASS: ${FRIGATE_IMOU_PASS}
+      FRIGATE_MQTT_HOST: ${FRIGATE_MQTT_HOST:-mosquitto}
+      FRIGATE_MQTT_USER: ${FRIGATE_MQTT_USER:-}
+      FRIGATE_MQTT_PASS: ${FRIGATE_MQTT_PASS:-}
+
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: homeassistant
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+      - frigate
+    ports:
+      - "8123:8123"
+    volumes:
+      - ../homeassistant:/config
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}

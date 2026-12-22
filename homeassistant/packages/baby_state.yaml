@@ -1,0 +1,306 @@
+# =============================================================================
+# Gói: baby_state.yaml
+# Chức năng: Máy trạng thái em bé (tối ưu cho IMOU Ranger 2 3MP — chưa dùng mmWave)
+#   - tạm_tắt : Bật Mute / Snooze 15p / IMOU Privacy Mode ON
+#   - ngủ     : Không motion & không âm thanh > 3 phút
+#   - cựa_quậy: Chuyển động ngắn (< 45s) khi đang ngủ (không spam cảnh báo)
+#   - thức    : Motion > 45s hoặc nói/ê a > 15s (không khóc)
+#   - khóc    : Frigate phát hiện crying / sobbing / scream > 5s
+#
+# Lưu ý khi cài thêm tích hợp `imou_life` (chỉ cài 1 bản duy nhất):
+#   Kiểm tra entity_id Privacy Mode thực tế trong Developer Tools -> States
+#   (thường là switch.<ten_camera>_privacy_mode) và cập nhật trong
+#   binary_sensor.baby_privacy_mode_active bên dưới.
+# =============================================================================
+
+input_select:
+  baby_state:
+    name: "Trạng thái em bé"
+    options:
+      - "tạm_tắt"
+      - "ngủ"
+      - "cựa_quậy"
+      - "thức"
+      - "khóc"
+    initial: "ngủ"
+    icon: mdi:baby-face-outline
+
+input_boolean:
+  baby_monitor_mute:
+    name: "Tắt cảnh báo em bé (Thủ công)"
+    initial: false
+    icon: mdi:bell-off-outline
+
+  baby_notify_awake_zalo:
+    name: "Gửi Zalo khi bé thức (mặc định chỉ gửi khi khóc)"
+    initial: false
+    icon: mdi:chat-outline
+
+timer:
+  baby_alert_snooze:
+    name: "Tạm hoãn cảnh báo em bé"
+    duration: "00:15:00"
+    icon: mdi:alarm-snooze
+
+input_datetime:
+  baby_last_cry_alert:
+    name: "Lần cuối gửi cảnh báo khóc"
+    has_date: true
+    has_time: true
+  baby_last_awake_alert:
+    name: "Lần cuối gửi cảnh báo thức"
+    has_date: true
+    has_time: true
+  baby_last_env_alert:
+    name: "Lần cuối gửi cảnh báo nhiệt ẩm"
+    has_date: true
+    has_time: true
+
+input_text:
+  imou_privacy_entity:
+    name: "Entity Privacy Mode IMOU"
+    initial: "switch.imou_ranger_2_privacy_mode"
+    icon: mdi:camera-off-outline
+
+template:
+  - binary_sensor:
+      - name: "Em bé - Đang tạm tắt theo dõi"
+        unique_id: baby_monitor_paused
+        state: >-
+          {% set mute = is_state('input_boolean.baby_monitor_mute', 'on') %}
+          {% set snooze = is_state('timer.baby_alert_snooze', 'active') %}
+          {% set priv_entity = states('input_text.imou_privacy_entity') %}
+          {% set privacy = is_state(priv_entity, 'on') if priv_entity not in ['unknown', 'unavailable', ''] else false %}
+          {{ mute or snooze or privacy }}
+
+      - name: "Em bé - Phát hiện khóc (Frigate)"
+        unique_id: baby_cry_detected
+        device_class: sound
+        state: >-
+          {{
+            is_state('binary_sensor.nursery_cam_crying_sound', 'on') or
+            is_state('binary_sensor.nursery_cam_sobbing_sound', 'on') or
+            is_state('binary_sensor.nursery_cam_scream_sound', 'on')
+          }}
+
+sensor:
+  # Thống kê tổng thời gian ngủ trong ngày hôm nay (giờ)
+  - platform: history_stats
+    name: "Thời gian bé ngủ hôm nay"
+    entity_id: input_select.baby_state
+    state: "ngủ"
+    type: time
+    start: "{{ today_at('00:00') }}"
+    end: "{{ now() }}"
+
+  # Đếm số lần bé khóc hôm nay
+  - platform: history_stats
+    name: "Số lần bé khóc hôm nay"
+    entity_id: input_select.baby_state
+    state: "khóc"
+    type: count
+    start: "{{ today_at('00:00') }}"
+    end: "{{ now() }}"
+
+automation:
+  # 1. Đồng bộ trạng thái tạm_tắt (Mute / Snooze / IMOU Privacy Mode)
+  - id: baby_state_paused_on
+    alias: "Em bé: Chuyển sang tạm_tắt khi bật Mute/Snooze/Privacy Mode"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.em_be_dang_tam_tat_theo_doi
+        to: "on"
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.baby_state
+        data:
+          option: "tạm_tắt"
+
+  - id: baby_state_paused_off
+    alias: "Em bé: Tiếp tục theo dõi khi tắt Mute/Snooze/Privacy Mode"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.em_be_dang_tam_tat_theo_doi
+        to: "off"
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.baby_state
+        data:
+          option: "ngủ"
+
+  # 2. Phát hiện KHÓC (ưu tiên cao nhất)
+  - id: baby_state_crying
+    alias: "Em bé: Phát hiện khóc & gửi cảnh báo Telegram + Zalo"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.em_be_phat_hien_khoc_frigate
+        to: "on"
+        for: "00:00:05"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.em_be_dang_tam_tat_theo_doi
+        state: "off"
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.baby_state
+        data:
+          option: "khóc"
+      - condition: template
+        value_template: >-
+          {% set last = states('input_datetime.baby_last_cry_alert') %}
+          {{ last in ['unknown', 'unavailable', ''] or (as_timestamp(now()) - as_timestamp(last)) > 60 }}
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.baby_last_cry_alert
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - action: script.notify_baby_alert
+        data:
+          title: "😭 EM BÉ ĐANG KHÓC!"
+          message: >-
+            Phát hiện tiếng khóc lúc {{ now().strftime('%H:%M:%S') }}.
+            Nhiệt độ: {{ states('sensor.cui_be_nhiet_do_chuan') }}°C |
+            Độ ẩm: {{ states('sensor.cui_be_do_am_chuan') }}%
+          send_zalo: true
+          priority: "high"
+
+  # 3. Nhắc lại nếu bé vẫn khóc sau 2 phút
+  - id: baby_state_crying_reminder
+    alias: "Em bé: Nhắc lại nếu vẫn khóc sau 2 phút"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.em_be_phat_hien_khoc_frigate
+        to: "on"
+        for: "00:02:00"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.em_be_dang_tam_tat_theo_doi
+        state: "off"
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.baby_last_cry_alert
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - action: script.notify_baby_alert
+        data:
+          title: "🚨 Bé vẫn đang khóc (hơn 2 phút)!"
+          message: >-
+            Thời điểm: {{ now().strftime('%H:%M:%S') }} |
+            Nhiệt độ: {{ states('sensor.cui_be_nhiet_do_chuan') }}°C |
+            Độ ẩm: {{ states('sensor.cui_be_do_am_chuan') }}%
+          send_zalo: true
+          priority: "high"
+
+  # 4. Phát hiện CỰA QUẬY nhẹ (chỉ ghi log, KHÔNG gửi thông báo)
+  - id: baby_state_stirring
+    alias: "Em bé: Ghi nhận cựa quậy nhẹ khi đang ngủ"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.nursery_cam_motion
+        to: "on"
+        for: "00:00:05"
+    conditions:
+      - condition: state
+        entity_id: input_select.baby_state
+        state: "ngủ"
+      - condition: state
+        entity_id: binary_sensor.em_be_dang_tam_tat_theo_doi
+        state: "off"
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.baby_state
+        data:
+          option: "cựa_quậy"
+
+  # 5. Phát hiện THỨC (motion > 45s HOẶC tiếng nói/ê a > 15s)
+  - id: baby_state_awake
+    alias: "Em bé: Phát hiện bé thức & gửi thông báo kèm ảnh"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.nursery_cam_motion
+        to: "on"
+        for: "00:00:45"
+      - trigger: state
+        entity_id: binary_sensor.nursery_cam_speech_sound
+        to: "on"
+        for: "00:00:15"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.em_be_dang_tam_tat_theo_doi
+        state: "off"
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: input_select.baby_state
+            state: "khóc"
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.baby_state
+        data:
+          option: "thức"
+      - condition: template
+        value_template: >-
+          {% set last = states('input_datetime.baby_last_awake_alert') %}
+          {{ last in ['unknown', 'unavailable', ''] or (as_timestamp(now()) - as_timestamp(last)) > 300 }}
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.baby_last_awake_alert
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - action: script.notify_baby_alert
+        data:
+          title: "👶 Em bé đã thức / đang vận động"
+          message: >-
+            Phát hiện lúc {{ now().strftime('%H:%M:%S') }}.
+            Nhiệt độ: {{ states('sensor.cui_be_nhiet_do_chuan') }}°C |
+            Độ ẩm: {{ states('sensor.cui_be_do_am_chuan') }}%
+          send_zalo: "{{ is_state('input_boolean.baby_notify_awake_zalo', 'on') }}"
+          priority: "normal"
+
+  # 6. Quay lại NGỦ sau 3 phút yên tĩnh
+  - id: baby_state_sleeping
+    alias: "Em bé: Chuyển lại trạng thái ngủ sau 3 phút yên tĩnh"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.nursery_cam_motion
+        to: "off"
+        for: "00:03:00"
+      - trigger: state
+        entity_id: binary_sensor.em_be_phat_hien_khoc_frigate
+        to: "off"
+        for: "00:03:00"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.em_be_dang_tam_tat_theo_doi
+        state: "off"
+      - condition: state
+        entity_id: binary_sensor.nursery_cam_motion
+        state: "off"
+        for: "00:03:00"
+      - condition: state
+        entity_id: binary_sensor.em_be_phat_hien_khoc_frigate
+        state: "off"
+        for: "00:03:00"
+      - condition: state
+        entity_id: binary_sensor.nursery_cam_speech_sound
+        state: "off"
+        for: "00:02:00"
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.baby_state
+        data:
+          option: "ngủ"

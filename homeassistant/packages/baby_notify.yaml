@@ -1,0 +1,135 @@
+# =============================================================================
+# Gói: baby_notify.yaml
+# Chức năng: Chụp snapshot từ IMOU Ranger 2 (qua Frigate), gửi kèm ảnh qua
+#            Telegram Bot (có nút bấm tương tác) và Zalo Bot Platform.
+#
+# Lưu ý:
+#   - Telegram Bot được thêm trực tiếp qua giao diện HA UI:
+#     Settings -> Devices & services -> Add Integration -> Telegram Bot
+#   - Khai báo `telegram_chat_id`, `zalo_bot_token`, `zalo_chat_id` trong
+#     file `homeassistant/secrets.yaml`.
+# =============================================================================
+
+script:
+  notify_baby_alert:
+    alias: "Gửi thông báo em bé kèm ảnh (Telegram + Zalo)"
+    mode: queued
+    max: 5
+    fields:
+      title:
+        description: "Tiêu đề thông báo"
+      message:
+        description: "Nội dung chi tiết"
+      send_zalo:
+        description: "Có gửi sang Zalo hay không (true/false)"
+        default: false
+      priority:
+        description: "Mức ưu tiên (high / normal / low)"
+        default: "normal"
+    sequence:
+      # 1. Chụp snapshot mới nhất (3MP từ camera.nursery_cam)
+      - action: camera.snapshot
+        target:
+          entity_id: camera.nursery_cam
+        data:
+          filename: "/config/www/snapshots/baby_latest.jpg"
+
+      # 2. Chờ nhẹ để đảm bảo file ảnh đã ghi xong xuống ổ đĩa
+      - delay: "00:00:01"
+
+      # 3. Gửi sang Telegram kèm nút bấm tương tác
+      - action: telegram_bot.send_photo
+        continue_on_error: true
+        data:
+          target: !secret telegram_chat_id
+          file: "/config/www/snapshots/baby_latest.jpg"
+          caption: "{{ title }}\n{{ message }}"
+          disable_notification: "{{ priority == 'low' }}"
+          inline_keyboard:
+            - "✅ Đã xem:/baby_ack, 🔇 Tắt 15p:/baby_snooze_15"
+            - "📸 Chụp ảnh mới:/baby_snap"
+
+      # 4. Gửi sang Zalo Bot Platform (nếu được yêu cầu)
+      - if:
+          - condition: template
+            value_template: "{{ send_zalo | bool(false) }}"
+        then:
+          - action: shell_command.send_zalo_photo
+            continue_on_error: true
+            response_variable: zalo_result
+            data:
+              bot_token: !secret zalo_bot_token
+              chat_id: !secret zalo_chat_id
+              image_path: "/config/www/snapshots/baby_latest.jpg"
+              caption: "{{ title }}\n{{ message }}"
+          # Nếu Zalo lỗi, báo dự phòng qua Telegram để không bỏ lỡ cảnh báo
+          - if:
+              - condition: template
+                value_template: "{{ zalo_result is defined and zalo_result.returncode != 0 }}"
+            then:
+              - action: telegram_bot.send_message
+                continue_on_error: true
+                data:
+                  target: !secret telegram_chat_id
+                  message: "⚠️ Gửi Zalo thất bại (mã {{ zalo_result.returncode }}). Chi tiết: {{ zalo_result.stderr | default('unknown') | truncate(180) }}"
+
+automation:
+  # Xử lý nút bấm Inline trên Telegram
+  - id: baby_telegram_callback_handler
+    alias: "Em bé: Xử lý nút bấm Telegram"
+    mode: parallel
+    triggers:
+      - trigger: event
+        event_type: telegram_callback
+    actions:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.event.data.data == '/baby_ack' }}"
+            sequence:
+              - action: telegram_bot.answer_callback_query
+                data:
+                  callback_query_id: "{{ trigger.event.data.id }}"
+                  message: "Đã ghi nhận! ❤️"
+
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.event.data.data == '/baby_snooze_15' }}"
+            sequence:
+              - action: timer.start
+                target:
+                  entity_id: timer.baby_alert_snooze
+                data:
+                  duration: "00:15:00"
+              - action: telegram_bot.answer_callback_query
+                data:
+                  callback_query_id: "{{ trigger.event.data.id }}"
+                  message: "Đã tạm tắt cảnh báo 15 phút."
+
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.event.data.data == '/baby_snap' }}"
+            sequence:
+              - action: telegram_bot.answer_callback_query
+                data:
+                  callback_query_id: "{{ trigger.event.data.id }}"
+                  message: "Đang chụp ảnh mới..."
+              - action: script.notify_baby_alert
+                data:
+                  title: "📸 Ảnh cũi bé ({{ now().strftime('%H:%M:%S') }})"
+                  message: >-
+                    Trạng thái: {{ states('input_select.baby_state') }} |
+                    Nhiệt độ: {{ states('sensor.cui_be_nhiet_do_chuan') }}°C |
+                    Độ ẩm: {{ states('sensor.cui_be_do_am_chuan') }}%
+                  send_zalo: false
+                  priority: "low"
+
+  # Tự dọn ảnh snapshot cũ lúc 03:00 mỗi đêm
+  - id: baby_cleanup_snapshots_daily
+    alias: "Em bé: Dọn snapshot cũ mỗi đêm"
+    mode: single
+    triggers:
+      - trigger: time
+        at: "03:00:00"
+    actions:
+      - action: shell_command.cleanup_old_snapshots
