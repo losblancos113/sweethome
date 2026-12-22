@@ -41,6 +41,7 @@ services:
       - "8555:8555/udp"     # go2rtc WebRTC
     volumes:
       - /etc/localtime:/etc/localtime:ro
+      - ./frigate/data:/config
       - ./frigate/config.yml:/config/config.yml:ro
       - ./frigate/storage:/media/frigate
       - type: tmpfs

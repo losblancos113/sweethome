@@ -10,6 +10,7 @@ homeassistant/www/snapshots/*.jpg
 homeassistant/www/snapshots/*.png
 homeassistant/*.db*
 homeassistant/home-assistant.log*
+docker/frigate/data/
 docker/frigate/storage/
 docker/mosquitto/data/
 docker/mosquitto/log/

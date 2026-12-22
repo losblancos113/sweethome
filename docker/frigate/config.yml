@@ -74,10 +74,9 @@ cameras:
 
     detect:
       enabled: true
-      # Kiểm tra lại độ phân giải subtype=1 của máy bạn trong VLC/Frigate debug
-      # (IMOU Ranger 2 3MP thường là 640x360 hoặc 640x480)
+      # Đã xác thực bằng ffprobe trên IMOU Ranger 2 3MP (subtype=1): h264 640x480
       width: 640
-      height: 360
+      height: 480
       fps: 5
 
     objects:
