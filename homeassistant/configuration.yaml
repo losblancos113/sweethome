@@ -14,7 +14,6 @@ homeassistant:
 
 # Frontend & Dashboard chuyên cho theo dõi em bé
 lovelace:
-  mode: storage
   dashboards:
     baby-monitor:
       mode: yaml

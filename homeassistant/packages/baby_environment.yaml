@@ -51,32 +51,38 @@ template:
         unit_of_measurement: "°C"
         device_class: temperature
         state_class: measurement
+        availability: >-
+          {{ states('sensor.cam_bien_cui_em_be_nhiet_do_cui') | is_number }}
         state: >-
-          {{ states('sensor.cam_bien_cui_em_be_nhiet_do_cui') | float(none) }}
+          {{ states('sensor.cam_bien_cui_em_be_nhiet_do_cui') | float }}
 
       - name: "Cũi bé - Độ ẩm chuẩn"
         unique_id: baby_crib_humidity
         unit_of_measurement: "%"
         device_class: humidity
         state_class: measurement
+        availability: >-
+          {{ states('sensor.cam_bien_cui_em_be_do_am_cui') | is_number }}
         state: >-
-          {{ states('sensor.cam_bien_cui_em_be_do_am_cui') | float(none) }}
+          {{ states('sensor.cam_bien_cui_em_be_do_am_cui') | float }}
 
       - name: "Cũi bé - Điểm sương (Dew Point)"
         unique_id: baby_crib_dew_point
         unit_of_measurement: "°C"
         device_class: temperature
+        availability: >-
+          {{
+            states('sensor.cui_be_nhiet_do_chuan') | is_number and
+            states('sensor.cui_be_do_am_chuan') | is_number and
+            (states('sensor.cui_be_do_am_chuan') | float) > 0
+          }}
         state: >-
-          {% set t = states('sensor.cui_be_nhiet_do_chuan') | float(none) %}
-          {% set rh = states('sensor.cui_be_do_am_chuan') | float(none) %}
-          {% if t is not none and rh is not none and rh > 0 %}
-            {% set a = 17.27 %}
-            {% set b = 237.7 %}
-            {% set alpha = ((a * t) / (b + t)) + log(rh / 100.0) %}
-            {{ ((b * alpha) / (a - alpha)) | round(1) }}
-          {% else %}
-            unknown
-          {% endif %}
+          {% set t = states('sensor.cui_be_nhiet_do_chuan') | float %}
+          {% set rh = states('sensor.cui_be_do_am_chuan') | float %}
+          {% set a = 17.27 %}
+          {% set b = 237.7 %}
+          {% set alpha = ((a * t) / (b + t)) + log(rh / 100.0) %}
+          {{ ((b * alpha) / (a - alpha)) | round(1) }}
 
       - name: "Cũi bé - Mức thoải mái"
         unique_id: baby_crib_comfort

@@ -36,15 +36,19 @@ audio:
 
 record:
   enabled: true
-  retain:
+  # Chuẩn schema Frigate 0.17 / 0.18 (không còn `record.retain`)
+  continuous:
+    days: 0
+  motion:
     days: 3
-    mode: motion
   alerts:
     retain:
       days: 14
+      mode: motion
   detections:
     retain:
       days: 14
+      mode: motion
 
 snapshots:
   enabled: true
