@@ -41,7 +41,7 @@ script:
       - action: telegram_bot.send_photo
         continue_on_error: true
         data:
-          target: !secret telegram_chat_id
+          chat_id: !secret telegram_chat_id
           file: "/config/www/snapshots/baby_latest.jpg"
           caption: "{{ title }}\n{{ message }}"
           disable_notification: "{{ priority == 'low' }}"
@@ -70,7 +70,7 @@ script:
               - action: telegram_bot.send_message
                 continue_on_error: true
                 data:
-                  target: !secret telegram_chat_id
+                  chat_id: !secret telegram_chat_id
                   message: "⚠️ Gửi Zalo thất bại (mã {{ zalo_result.returncode }}). Chi tiết: {{ zalo_result.stderr | default('unknown') | truncate(180) }}"
 
 automation:

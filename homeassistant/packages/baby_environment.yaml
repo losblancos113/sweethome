@@ -185,6 +185,6 @@ automation:
       - action: telegram_bot.send_message
         continue_on_error: true
         data:
-          target: !secret telegram_chat_id
+          chat_id: !secret telegram_chat_id
           message: >-
             🔌 Cảm biến nhiệt/ẩm cũi em bé (ESP32) đã mất kết nối hơn 3 phút lúc {{ now().strftime('%H:%M %d/%m') }}.
