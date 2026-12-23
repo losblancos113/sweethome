@@ -4,11 +4,37 @@ views:
     path: overview
     icon: mdi:baby-face-outline
     cards:
-      - type: picture-entity
-        entity: camera.nursery_cam
-        name: "Camera cũi bé (IMOU Ranger 2)"
-        camera_view: live
-        show_state: false
+      - type: custom:advanced-camera-card
+        cameras:
+          - camera_entity: camera.nursery_cam
+            title: "Cũi em bé (IMOU Ranger 2)"
+            live_provider: go2rtc
+            go2rtc:
+              stream: imou_crib_sub
+              modes:
+                # Ưu tiên MSE để phát nguyên bản âm thanh AAC trên mọi trình duyệt
+                - mse
+                - webrtc
+        live:
+          controls:
+            builtin: true
+          microphone:
+            always_connected: false
+        menu:
+          style: overlay
+          buttons:
+            live:
+              enabled: true
+            clips:
+              enabled: true
+            recordings:
+              enabled: true
+            snapshots:
+              enabled: true
+            mute:
+              enabled: true
+            fullscreen:
+              enabled: true
 
       - type: entities
         title: "Trạng thái & Điều khiển nhanh"

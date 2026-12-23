@@ -42,11 +42,11 @@ record:
   alerts:
     retain:
       days: 14
-      mode: motion
+      mode: all
   detections:
     retain:
       days: 14
-      mode: motion
+      mode: all
 
 snapshots:
   enabled: true
@@ -58,6 +58,11 @@ snapshots:
 cameras:
   nursery_cam:
     enabled: true
+    # Đặt luồng phụ H.264 + AAC làm mặc định cho xem/nghe live mượt trên mọi trình duyệt
+    live:
+      streams:
+        SD (H.264 + Audio): imou_crib_sub
+        HD 3MP (H.265): imou_crib_main
     ffmpeg:
       inputs:
         # Luồng phụ (nhẹ CPU) cho detect motion / person trong zone cũi
