@@ -21,12 +21,10 @@ detectors:
 # 2. Đảm bảo audio luôn có bản AAC cho Frigate Audio Classification & WebRTC.
 go2rtc:
   streams:
-    imou_crib_main_raw:
-      - "rtsp://admin:{FRIGATE_IMOU_PASS}@{FRIGATE_IMOU_IP}:554/cam/realmonitor?channel=1&subtype=0"
-    # Copy nguyên video (tốn ~0% CPU), chỉ transcode audio sang AAC để ổn định với
-    # Frigate Audio Classification (YAMNet) và trình duyệt WebRTC
+    # Đã xác thực bằng ffprobe: IMOU Ranger 2 3MP xuất sẵn audio AAC gốc trên cả 2 luồng
+    # (main: HEVC 2304x1296 + AAC, sub: H.264 640x480 + AAC) -> không cần transcode ffmpeg!
     imou_crib_main:
-      - "ffmpeg:imou_crib_main_raw#video=copy#audio=aac"
+      - "rtsp://admin:{FRIGATE_IMOU_PASS}@{FRIGATE_IMOU_IP}:554/cam/realmonitor?channel=1&subtype=0"
     imou_crib_sub:
       - "rtsp://admin:{FRIGATE_IMOU_PASS}@{FRIGATE_IMOU_IP}:554/cam/realmonitor?channel=1&subtype=1"
 
