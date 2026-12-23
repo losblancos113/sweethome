@@ -83,7 +83,7 @@ views:
                 priority: "low"
                 force_telegram: true
           - type: button
-            name: "Gửi thử Clip 10s"
+            name: "Gửi thử Clip 15s"
             icon: mdi:video-outline
             tap_action:
               action: perform-action

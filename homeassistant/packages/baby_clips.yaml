@@ -109,14 +109,15 @@ script:
                 {{ clip_result.stderr | default('unknown') }}
 
   test_send_last_clip_telegram:
-    alias: "Gửi thử clip 10s gần nhất qua Telegram"
+    alias: "Gửi thử clip 15s gần nhất qua Telegram"
     mode: single
     sequence:
       - action: script.send_frigate_clip_telegram
         data:
-          start_ts: "{{ (now().timestamp() | int) - 15 }}"
-          end_ts: "{{ (now().timestamp() | int) - 5 }}"
-          caption: "🧪 Clip kiểm tra (10s gần nhất) — {{ now().strftime('%H:%M:%S %d/%m') }}"
+          # Lùi lại 30s để đảm bảo Frigate đã ghi xong segment .mp4 xuống đĩa
+          start_ts: "{{ (now().timestamp() | int) - 45 }}"
+          end_ts: "{{ (now().timestamp() | int) - 30 }}"
+          caption: "🧪 Clip kiểm tra (15s gần nhất) — {{ now().strftime('%H:%M:%S %d/%m') }}"
           bypass_cooldown: true
 
 automation:
