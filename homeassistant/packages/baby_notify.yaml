@@ -26,6 +26,9 @@ script:
       priority:
         description: "Mức ưu tiên (high / normal / low)"
         default: "normal"
+      force_telegram:
+        description: "Luôn gửi ảnh Telegram (dùng cho nút bấm thủ công), bỏ qua công tắc tg_send_snapshots"
+        default: false
     sequence:
       # 1. Chụp snapshot mới nhất (3MP từ camera.nursery_cam)
       - action: camera.snapshot
@@ -37,17 +40,21 @@ script:
       # 2. Chờ nhẹ để đảm bảo file ảnh đã ghi xong xuống ổ đĩa
       - delay: "00:00:01"
 
-      # 3. Gửi sang Telegram kèm nút bấm tương tác
-      - action: telegram_bot.send_photo
-        continue_on_error: true
-        data:
-          chat_id: !secret telegram_chat_id
-          file: "/config/www/snapshots/baby_latest.jpg"
-          caption: "{{ title }}\n{{ message }}"
-          disable_notification: "{{ priority == 'low' }}"
-          inline_keyboard:
-            - "✅ Đã xem:/baby_ack, 🔇 Tắt 15p:/baby_snooze_15"
-            - "📸 Chụp ảnh mới:/baby_snap"
+      # 3. Gửi sang Telegram kèm nút bấm tương tác (tuân theo công tắc tg_send_snapshots)
+      - if:
+          - condition: template
+            value_template: "{{ (force_telegram | bool(false)) or is_state('input_boolean.tg_send_snapshots', 'on') }}"
+        then:
+          - action: telegram_bot.send_photo
+            continue_on_error: true
+            data:
+              chat_id: !secret telegram_chat_id
+              file: "/config/www/snapshots/baby_latest.jpg"
+              caption: "{{ title }}\n{{ message }}"
+              disable_notification: "{{ priority == 'low' }}"
+              inline_keyboard:
+                - "✅ Đã xem:/baby_ack, 🔇 Tắt 15p:/baby_snooze_15"
+                - "📸 Chụp ảnh mới:/baby_snap"
 
       # 4. Gửi sang Zalo Bot Platform (nếu được yêu cầu)
       - if:
@@ -123,6 +130,7 @@ automation:
                     Độ ẩm: {{ states('sensor.cui_be_do_am_chuan') }}%
                   send_zalo: false
                   priority: "low"
+                  force_telegram: true
 
   # Tự dọn ảnh snapshot cũ lúc 03:00 mỗi đêm
   - id: baby_cleanup_snapshots_daily

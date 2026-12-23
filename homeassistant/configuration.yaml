@@ -30,8 +30,13 @@ shell_command:
     '{{ chat_id }}'
     '{{ image_path }}'
     '{{ caption | replace("'", "'\''") }}'
+  fetch_frigate_clip: >-
+    /bin/sh /config/scripts/fetch_frigate_clip.sh
+    '{{ start_ts | int }}'
+    '{{ end_ts | int }}'
+    '/config/www/snapshots/clip_latest.mp4'
   cleanup_old_snapshots: >-
-    find /config/www/snapshots -type f -name '*.jpg' -mtime +7 -delete
+    find /config/www/snapshots -type f \( -name '*.jpg' -o -name '*.mp4' \) -mtime +7 -delete
 
 # Theo dõi lịch sử nhiệt ẩm & trạng thái bé trong 14 ngày
 recorder:

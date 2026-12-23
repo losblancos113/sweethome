@@ -1,0 +1,199 @@
+# =============================================================================
+# Gói: baby_clips.yaml
+# Chức năng: Cho phép người dùng bật/tắt tùy ý từng mức độ gửi clip/ảnh qua
+#            Telegram ngay trên giao diện Home Assistant (tab "Em bé"):
+#              - motion     : Clip chuyển động thuần
+#              - detections : Clip âm thanh phụ (cough / speech)
+#              - alerts     : Clip ưu tiên cao (person / crying / sobbing / scream)
+#              - snapshots  : Ảnh chụp khi có sự kiện
+# =============================================================================
+
+input_boolean:
+  tg_clip_alerts:
+    name: "Telegram: Gửi clip Alerts (khóc / người)"
+    initial: true
+    icon: mdi:bell-alert-outline
+
+  tg_clip_detections:
+    name: "Telegram: Gửi clip Detections (ho / nói)"
+    initial: false
+    icon: mdi:waveform
+
+  tg_clip_motion:
+    name: "Telegram: Gửi clip Motion (chuyển động)"
+    initial: false
+    icon: mdi:motion-sensor
+
+  tg_send_snapshots:
+    name: "Telegram: Gửi ảnh Snapshots khi có sự kiện"
+    initial: true
+    icon: mdi:camera-outline
+
+input_number:
+  tg_clip_max_seconds:
+    name: "Độ dài clip tối đa (giây)"
+    min: 10
+    max: 60
+    step: 5
+    initial: 20
+    unit_of_measurement: "s"
+    icon: mdi:timer-outline
+
+  tg_clip_cooldown:
+    name: "Giãn cách giữa 2 lần gửi clip (giây)"
+    min: 30
+    max: 600
+    step: 15
+    initial: 60
+    unit_of_measurement: "s"
+    icon: mdi:clock-outline
+
+input_datetime:
+  tg_last_clip_sent:
+    name: "Lần cuối gửi clip Telegram"
+    has_date: true
+    has_time: true
+
+script:
+  send_frigate_clip_telegram:
+    alias: "Tải & gửi clip MP4 từ Frigate qua Telegram"
+    mode: queued
+    max: 3
+    fields:
+      start_ts:
+        description: "Thời điểm bắt đầu (Unix timestamp)"
+      end_ts:
+        description: "Thời điểm kết thúc (Unix timestamp)"
+      caption:
+        description: "Chú thích kèm video"
+        default: "🎥 Clip từ camera cũi em bé"
+      bypass_cooldown:
+        description: "Bỏ qua cooldown khi bấm test thủ công"
+        default: false
+    sequence:
+      - variables:
+          max_sec: "{{ states('input_number.tg_clip_max_seconds') | int(20) }}"
+          raw_end: "{{ end_ts | int }}"
+          raw_start: "{{ start_ts | int }}"
+          # Giữ đoạn cuối không vượt quá tg_clip_max_seconds và tối thiểu 5s
+          safe_start: >-
+            {% set s = [raw_start, raw_end - max_sec] | max %}
+            {{ [s, raw_end - 5] | min }}
+      - action: shell_command.fetch_frigate_clip
+        continue_on_error: true
+        response_variable: clip_result
+        data:
+          start_ts: "{{ safe_start }}"
+          end_ts: "{{ raw_end }}"
+      - if:
+          - condition: template
+            value_template: "{{ clip_result is defined and clip_result.returncode == 0 }}"
+        then:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.tg_last_clip_sent
+            data:
+              datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+          - action: telegram_bot.send_video
+            continue_on_error: true
+            data:
+              chat_id: !secret telegram_chat_id
+              file: "/config/www/snapshots/clip_latest.mp4"
+              caption: "{{ caption }}"
+        else:
+          - action: system_log.write
+            data:
+              level: warning
+              message: >-
+                [baby_clips] Tải clip thất bại (mã {{ clip_result.returncode | default('none') }}):
+                {{ clip_result.stderr | default('unknown') }}
+
+  test_send_last_clip_telegram:
+    alias: "Gửi thử clip 10s gần nhất qua Telegram"
+    mode: single
+    sequence:
+      - action: script.send_frigate_clip_telegram
+        data:
+          start_ts: "{{ (now().timestamp() | int) - 15 }}"
+          end_ts: "{{ (now().timestamp() | int) - 5 }}"
+          caption: "🧪 Clip kiểm tra (10s gần nhất) — {{ now().strftime('%H:%M:%S %d/%m') }}"
+          bypass_cooldown: true
+
+automation:
+  # 1. Gửi clip ALERTS & DETECTIONS từ sự kiện Frigate Reviews (chỉ khi kết thúc đoạn)
+  - id: baby_tg_clip_from_reviews
+    alias: "Em bé: Gửi clip Alerts/Detections từ Frigate qua Telegram"
+    mode: queued
+    max: 3
+    triggers:
+      - trigger: mqtt
+        topic: "frigate/reviews"
+        value_template: "{{ value_json.type }}"
+        payload: "end"
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.payload_json.after.camera == 'nursery_cam' }}"
+      - condition: state
+        entity_id: binary_sensor.em_be_dang_tam_tat_theo_doi
+        state: "off"
+      - condition: template
+        value_template: >-
+          {% set sev = trigger.payload_json.after.severity %}
+          {% if sev == 'alert' %}
+            {{ is_state('input_boolean.tg_clip_alerts', 'on') }}
+          {% elif sev == 'detection' %}
+            {{ is_state('input_boolean.tg_clip_detections', 'on') }}
+          {% else %}
+            false
+          {% endif %}
+      - condition: template
+        value_template: >-
+          {% set last = states('input_datetime.tg_last_clip_sent') %}
+          {% set cd = states('input_number.tg_clip_cooldown') | int(60) %}
+          {{ last in ['unknown', 'unavailable', ''] or (as_timestamp(now()) - as_timestamp(last)) >= cd }}
+    actions:
+      - variables:
+          after: "{{ trigger.payload_json.after }}"
+          sev: "{{ after.severity }}"
+          audio_list: "{{ after.data.audio | default([]) | join(', ') }}"
+          obj_list: "{{ after.data.objects | default([]) | join(', ') }}"
+          start_t: "{{ after.start_time | int }}"
+          end_t: "{{ (after.end_time | float(now().timestamp())) | int }}"
+          label_icon: "{{ '🚨' if sev == 'alert' else '🔎' }}"
+      - action: script.send_frigate_clip_telegram
+        data:
+          start_ts: "{{ start_t }}"
+          end_ts: "{{ end_t }}"
+          caption: >-
+            {{ label_icon }} [{{ sev | upper }}] {{ now().strftime('%H:%M:%S %d/%m') }}
+            {% if audio_list %}| Âm thanh: {{ audio_list }}{% endif %}
+            {% if obj_list %}| Đối tượng: {{ obj_list }}{% endif %}
+
+  # 2. Gửi clip MOTION thuần (khi bật công tắc tg_clip_motion)
+  - id: baby_tg_clip_motion
+    alias: "Em bé: Gửi clip Motion qua Telegram"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.nursery_cam_motion
+        to: "on"
+        for: "00:00:08"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.tg_clip_motion
+        state: "on"
+      - condition: state
+        entity_id: binary_sensor.em_be_dang_tam_tat_theo_doi
+        state: "off"
+      - condition: template
+        value_template: >-
+          {% set last = states('input_datetime.tg_last_clip_sent') %}
+          {% set cd = states('input_number.tg_clip_cooldown') | int(60) %}
+          {{ last in ['unknown', 'unavailable', ''] or (as_timestamp(now()) - as_timestamp(last)) >= cd }}
+    actions:
+      - delay: "00:00:10"
+      - action: script.send_frigate_clip_telegram
+        data:
+          start_ts: "{{ (now().timestamp() | int) - (states('input_number.tg_clip_max_seconds') | int(20)) }}"
+          end_ts: "{{ now().timestamp() | int }}"
+          caption: "🏃 [MOTION] Phát hiện chuyển động lúc {{ now().strftime('%H:%M:%S %d/%m') }}"

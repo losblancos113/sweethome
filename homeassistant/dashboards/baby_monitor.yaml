@@ -52,6 +52,43 @@ views:
           - entity: binary_sensor.nursery_cam_motion
             name: "Chuyển động vùng cũi"
 
+      - type: entities
+        title: "Cấu hình gửi Clip & Ảnh qua Telegram"
+        entities:
+          - entity: input_boolean.tg_clip_alerts
+            name: "Alerts (khóc / hét / người)"
+          - entity: input_boolean.tg_clip_detections
+            name: "Detections (ho / nói)"
+          - entity: input_boolean.tg_clip_motion
+            name: "Motion (chuyển động)"
+          - entity: input_boolean.tg_send_snapshots
+            name: "Snapshots (ảnh chụp sự kiện)"
+          - entity: input_number.tg_clip_max_seconds
+            name: "Độ dài clip tối đa"
+          - entity: input_number.tg_clip_cooldown
+            name: "Giãn cách gửi clip"
+
+      - type: horizontal-stack
+        cards:
+          - type: button
+            name: "Gửi thử Ảnh"
+            icon: mdi:camera
+            tap_action:
+              action: perform-action
+              perform_action: script.notify_baby_alert
+              data:
+                title: "📸 Kiểm tra thủ công"
+                message: "Chụp từ bảng điều khiển Home Assistant"
+                send_zalo: false
+                priority: "low"
+                force_telegram: true
+          - type: button
+            name: "Gửi thử Clip 10s"
+            icon: mdi:video-outline
+            tap_action:
+              action: perform-action
+              perform_action: script.test_send_last_clip_telegram
+
       - type: horizontal-stack
         cards:
           - type: gauge
@@ -100,15 +137,3 @@ views:
         entities:
           - entity: input_select.baby_state
             name: "Trạng thái"
-
-      - type: button
-        name: "Chụp & gửi ảnh kiểm tra (Telegram)"
-        icon: mdi:camera
-        tap_action:
-          action: perform-action
-          perform_action: script.notify_baby_alert
-          data:
-            title: "📸 Kiểm tra thủ công"
-            message: "Chụp từ bảng điều khiển Home Assistant"
-            send_zalo: false
-            priority: "low"

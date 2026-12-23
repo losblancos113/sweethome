@@ -34,18 +34,18 @@ audio:
 
 record:
   enabled: true
-  # Chuẩn schema Frigate 0.17 / 0.18 (không còn `record.retain`)
+  # Chuẩn schema Frigate 0.17 / 0.18 — tối ưu cho ổ cứng Mac Mini còn ~17GB
   continuous:
     days: 0
   motion:
-    days: 3
+    days: 1
   alerts:
     retain:
-      days: 14
+      days: 5
       mode: all
   detections:
     retain:
-      days: 14
+      days: 3
       mode: all
 
 snapshots:
@@ -53,7 +53,20 @@ snapshots:
   timestamp: true
   bounding_box: true
   retain:
-    default: 14
+    default: 7
+
+# Phân loại mức độ sự kiện (đồng bộ với công tắc gửi clip Telegram trên HA)
+review:
+  alerts:
+    labels:
+      - person
+      - crying
+      - sobbing
+      - scream
+  detections:
+    labels:
+      - cough
+      - speech
 
 cameras:
   nursery_cam:
